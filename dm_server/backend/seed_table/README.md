@@ -15,9 +15,8 @@ Provide `CPI_SEED_DATABASE_URL`, `DOSSIER_SEED_DATABASE_URL`, and
 PostgreSQL 18 databases. Use roles with permission to restore the schemas,
 provision the server-level `credit_user_runtime` role for CPI, and have
 PostgreSQL client tools on `PATH`. Deploy both this directory and
-[`seed_others`](../seed_others/README.md), obtaining the Git-ignored inventory
-source files and Gemini snapshot through private deployment storage. The `.env`
-file is ignored by Git.
+[`seed_others`](../seed_others/README.md), including the inventory source files
+and Gemini snapshot tracked in Git. The `.env` file is ignored by Git.
 
 Process environment variables can override the seed URLs. The services use these
 same URLs by default. If separate runtime credentials are injected through the

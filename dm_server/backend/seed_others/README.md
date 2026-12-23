@@ -10,5 +10,6 @@
 Mount the full directory at the same path used by the [restore step](../seed_table/README.md).
 CPI defaults to this directory in the workspace and accepts an absolute
 `CPI_SEED_DIR` override when it is mounted elsewhere. Deploy the runtime Gemini
-store separately from the static snapshot. The local provider store and CPI
-inventory archive copies are excluded from Git and require private deployment storage.
+store separately from the static snapshot. The inventory archive copies and
+static Gemini snapshot are tracked in Git for deployment. The runtime provider
+store remains in private persistent storage.
