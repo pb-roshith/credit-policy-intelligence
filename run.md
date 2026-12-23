@@ -1,8 +1,191 @@
 # Run Credit Dossier, Credit Policy Intelligence, and Data Manufacturing
 
+## First-time setup on a new Windows laptop
+
+Complete steps 1–6 once on each teammate's machine. After that, use the start and stop commands below.
+
+### 1. Install prerequisites
+
+- Python 3.14 (64-bit), with Python added to `PATH`.
+- Node.js 24 LTS (includes npm).
+- PostgreSQL 18 (includes the `psql`, `pg_restore` and `libpq` components). During installation, set and remember the password for the local `postgres` user.
+- Windows Terminal, for the combined launcher.
+
+Copy or clone the project source to the new machine, keeping `cd_cpi_server`, `cpi_server` and `dm_server` together. If copying manually, exclude the existing `.venv`, `node_modules`, `.env` and machine-local secret files. Open PowerShell in the folder containing `run.md` and `start_all.bat` (the project root). All commands below start from that folder unless stated otherwise.
+
+Add `C:\Program Files\PostgreSQL\18\bin` to the Windows user `Path` environment variable (adjust it if PostgreSQL is installed elsewhere), then reopen PowerShell. The Dossier Python driver needs the PostgreSQL client library as well as the database server.
+
+Check that the tools are available:
+
+```powershell
+python --version
+node --version
+npm.cmd --version
+psql --version
+pg_restore --version
+Get-Command wt.exe
+```
+
+### 2. Install application dependencies
+
+Copy and run this block in PowerShell from the project root. Stop and resolve any installation error before continuing. Create the virtual environments on the new machine, since they contain machine-specific paths.
+
+```powershell
+python -m venv .\cd_cpi_server\backend\.venv
+.\cd_cpi_server\backend\.venv\Scripts\python.exe -m pip install -r .\cd_cpi_server\backend\requirements.txt -r .\cd_cpi_server\mcp\requirements.txt
+
+python -m venv .\cpi_server\backend\.venv
+.\cpi_server\backend\.venv\Scripts\python.exe -m pip install -r .\cpi_server\backend\requirements.txt
+
+npm.cmd --prefix .\cd_cpi_server\frontend ci
+npm.cmd --prefix .\cpi_server\frontend ci
+npm.cmd --prefix .\dm_server\frontend ci
+```
+
+Data Manufacturing uses the CPI Python environment by default. The Dossier MCP uses the Dossier backend environment. There is no need to activate either environment because the launcher uses their Python executables directly.
+
+### 3. Create and configure local environment files
+
+Run this block to create all four `.env` files from the supplied templates. Existing files are preserved.
+
+```powershell
+$envFiles = @(
+    'cd_cpi_server/backend/.env',
+    'cd_cpi_server/mcp/.env',
+    'cpi_server/backend/.env',
+    'dm_server/backend/.env'
+)
+foreach ($file in $envFiles) {
+    if (-not (Test-Path $file)) {
+        Copy-Item "$file.example" $file
+    }
+    notepad.exe $file
+}
+```
+
+Generate a shared service key and a report tokenization key in PowerShell. Copy the first output into `SHARED_DEAL_API_KEY` in **both** backend `.env` files. Copy the second into `REPORT_TOKENIZATION_KEY` in the Dossier backend `.env` file.
+
+```powershell
+.\cd_cpi_server\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
+.\cd_cpi_server\backend\.venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Edit and save these settings in the four files. Replace the placeholders with the teammate's actual credentials. Keep the other template settings, including the local CREATE DATABASE credit_policy_intelligence;
+CREATE DATABASE cpi_credit_dossier_backend;
+CREATE DATABASE cpi_credit_dossier_mcp;
+CREATE ROLE credit_user_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS;
+\qports.
+
+**`cd_cpi_server/backend/.env`**
+
+```dotenv
+APP_ENV=development
+DATABASE_URL=postgresql+psycopg://postgres:DB_PASSWORD@127.0.0.1:5432/cpi_credit_dossier_backend
+INITIAL_ADMIN_USER_ID=admin
+INITIAL_ADMIN_PASSWORD=YOUR_ADMIN_PASSWORD
+INITIAL_RELATIONSHIP_MANAGER_PASSWORD=YOUR_MANAGER_PASSWORD
+INITIAL_CREDIT_ANALYST_PASSWORD=YOUR_ANALYST_PASSWORD
+SHARED_DEAL_API_KEY=YOUR_SHARED_SERVICE_KEY
+REPORT_TOKENIZATION_KEY=YOUR_REPORT_KEY
+AI_PROVIDER=gemini
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+**`cd_cpi_server/mcp/.env`**
+
+```dotenv
+APP_ENV=development
+POSTGRES_HOST=127.0.0.1
+POSTGRES_PORT=5432
+POSTGRES_DB=cpi_credit_dossier_mcp
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=DB_PASSWORD
+AI_PROVIDER=gemini
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+**`cpi_server/backend/.env`** (also used by Data Manufacturing)
+
+```dotenv
+APP_ENV=development
+DATABASE_URL=postgresql://postgres:DB_PASSWORD@127.0.0.1:5432/credit_policy_intelligence
+ADMIN_USER_ID=admin
+ADMIN_PASSWORD=YOUR_ADMIN_PASSWORD
+SHARED_DEAL_API_KEY=YOUR_SHARED_SERVICE_KEY
+SHARED_DEAL_API_URL=http://127.0.0.1:8003
+AI_PROVIDER=gemini
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+Use the same administrator password in both backend files for a fresh installation. Initial login passwords must satisfy the Dossier password policy (12–31 characters, including uppercase, lowercase, a number and a special character). In database URLs, percent-encode special characters in the PostgreSQL password, such as `@` as `%40`. In `POSTGRES_PASSWORD`, use the actual password. For example, a literal `@` stays `@` there.
+
+If using Mistral, set `AI_PROVIDER=mistral` and fill in `MISTRAL_API_KEY` in all three AI configuration files instead. Use authorized provider credentials and keep the `.env` files private.
+
+**`dm_server/backend/.env`**
+
+For a clean installation, leave the three `*_SEED_DATABASE_URL` settings blank. For an installation with the existing deployment data, fill them in during step 5.
+
+### 4. Create the PostgreSQL databases
+
+Ensure PostgreSQL is running. Use Windows Services (`services.msc`) to start the PostgreSQL 18 service if necessary. Confirm the connection and open the SQL prompt:
+
+```powershell
+psql -h 127.0.0.1 -p 5432 -U postgres -d postgres
+```
+
+Enter the PostgreSQL password when prompted. At the `postgres=#` SQL prompt, run the following once on a fresh local PostgreSQL installation:
+
+```sql
+CREATE DATABASE credit_policy_intelligence;
+CREATE DATABASE cpi_credit_dossier_backend;
+CREATE DATABASE cpi_credit_dossier_mcp;
+CREATE ROLE credit_user_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS;
+\q
+```
+
+If a database or role already exists, keep it and skip its creation statement. The application initializes its schemas and tables during startup.
+
+### 5. Optional — restore the existing application data
+
+Skip this step if the teammate needs a clean database. To reproduce the existing demo data, obtain the private deployment bundle, including `dm_server/backend/seed_table/cpi.dump`, `dossier.dump`, `mcp.dump` and the complete `dm_server/backend/seed_others/` directory (including the Gemini SQLite snapshot when using Gemini). The database dumps and some of these files are Git-ignored, so a Git clone alone will not contain them.
+
+Use three empty databases created in step 4, before the first application startup. Update `dm_server/backend/.env` with their connection URLs:
+
+```dotenv
+CPI_SEED_DATABASE_URL=postgresql://postgres:DB_PASSWORD@127.0.0.1:5432/credit_policy_intelligence
+DOSSIER_SEED_DATABASE_URL=postgresql://postgres:DB_PASSWORD@127.0.0.1:5432/cpi_credit_dossier_backend
+MCP_SEED_DATABASE_URL=postgresql://postgres:DB_PASSWORD@127.0.0.1:5432/cpi_credit_dossier_mcp
+```
+
+Use the matching source encryption keys (where applicable) and authorized AI provider credentials for the restored data. Restored Dossier accounts retain their existing passwords. The services restore the snapshot automatically during startup. See the [snapshot restore guide](dm_server/backend/seed_table/README.md) for details.
+
+### 6. Start all three applications
+
+From PowerShell in the project root, run:
+
+```powershell
+.\start_all.bat
+```
+
+Wait for all seven server tabs to finish initializing, especially during the first database restore. Keep the tabs open. Open the application URLs in the table below. For a clean install, the Dossier initial `manager`, `analyst` and `admin` accounts use the passwords set in step 3. CPI and DM use the shared Dossier business accounts and the CPI administrator settings.
+
+Check the three HTTP APIs from a separate PowerShell window:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8003/api/health
+Invoke-RestMethod http://127.0.0.1:8002/api/health
+Invoke-RestMethod http://127.0.0.1:8005/api/health
+```
+
+If an API does not respond, inspect its named server tab for the startup error. If a server reports database authentication failure, check the local credentials in step 3 and the seed URLs if enabled.
+
 ## Start and stop all applications
 
-Start PostgreSQL, then double-click `start_all.bat` in this folder. It opens
+For everyday use, ensure PostgreSQL is running, then run `.\start_all.bat` in
+PowerShell from the project root or double-click `start_all.bat` in this folder. It opens
 one Windows Terminal window with seven named Command Prompt tabs using the existing
 Python environments and Node dependencies. Windows Terminal is required.
 Keep the tabs open while using the applications. Double-click `stop_all.bat` to
@@ -12,21 +195,21 @@ on the seven server ports and stops their child processes too. Server tabs remai
 open and can be closed afterward. PostgreSQL stays running.
 If a port is already occupied, stop its existing server before starting again.
 
-| Server | Port |
-| --- | --- |
-| Credit Dossier MCP | 8004 |
-| Credit Dossier backend | 8003 |
-| Credit Dossier frontend | 8081 |
-| Credit Policy Intelligence backend | 8002 |
+| Server                              | Port |
+| ----------------------------------- | ---- |
+| Credit Dossier MCP                  | 8004 |
+| Credit Dossier backend              | 8003 |
+| Credit Dossier frontend             | 8081 |
+| Credit Policy Intelligence backend  | 8002 |
 | Credit Policy Intelligence frontend | 5173 |
-| Data Manufacturing backend | 8005 |
-| Data Manufacturing frontend | 5174 |
+| Data Manufacturing backend          | 8005 |
+| Data Manufacturing frontend         | 5174 |
 
-| Application | Browser URL |
-| --- | --- |
-| Credit Dossier | http://localhost:8081 |
+| Application                      | Browser URL           |
+| -------------------------------- | --------------------- |
+| Credit Dossier                   | http://localhost:8081 |
 | Credit Policy Intelligence (CPI) | http://localhost:5173 |
-| Data Manufacturing (DM) | http://localhost:5174 |
+| Data Manufacturing (DM)          | http://localhost:5174 |
 
 ## Cross-tab CPI demo
 
@@ -86,29 +269,9 @@ Run the export script after changing the Python sample:
 .\cpi_server\backend\.venv\Scripts\python.exe cpi_server/backend/scripts/export_assessment_graph_sample.py
 ```
 
-## First-time setup
+## Optional dedicated Data Manufacturing Python environment
 
-Use Python 3.10+, Node.js 20.19+ in the 20 series or 22.12+ in the 22 series or later, and PostgreSQL. Windows Terminal is required for the combined launcher. Run the following from the workspace root in PowerShell.
-
-```powershell
-Push-Location cd_cpi_server/backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r ../mcp/requirements.txt
-Pop-Location
-
-Push-Location cpi_server/backend
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Pop-Location
-
-npm --prefix cd_cpi_server/frontend ci
-npm --prefix cpi_server/frontend ci
-npm --prefix dm_server/frontend ci
-```
-
-Configure local settings in the Dossier backend, Dossier MCP and CPI backend using their `.env.example` files. Keep the server folders together so they can load shared code. Start PostgreSQL and complete [Dossier database provisioning](#provision-the-dossier-databases) when setting up a fresh local installation.
-
-DM can use the CPI Python environment. To give DM its own environment, run the following from the workspace root. The combined launcher uses it when present.
+The combined launcher uses the CPI Python environment by default. To give DM its own environment, run the following from the workspace root. The launcher uses it when present.
 
 ```powershell
 Push-Location dm_server/backend
@@ -121,15 +284,15 @@ Pop-Location
 
 Start PostgreSQL first. In a separate PowerShell terminal for each service, start from the workspace root and change to the directory in the table before running the command. Press Ctrl+C in that terminal to stop the service.
 
-| Service | Directory | Command |
-| --- | --- | --- |
-| Dossier MCP | `cd_cpi_server/mcp` | `../backend/.venv/Scripts/python.exe server.py` |
-| Dossier backend | `cd_cpi_server/backend` | `./.venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8003` |
-| Dossier frontend | `cd_cpi_server/frontend` | `npm run dev` |
-| CPI backend | `cpi_server/backend` | `./.venv/Scripts/python.exe -m uvicorn main:app --reload --host 127.0.0.1 --port 8002` |
-| CPI frontend | `cpi_server/frontend` | `npm run dev` |
-| DM backend | `dm_server/backend` | `../../cpi_server/backend/.venv/Scripts/python.exe -m uvicorn main:app --reload --reload-dir . --reload-dir ../../cpi_server/backend/app --host 127.0.0.1 --port 8005` |
-| DM frontend | `dm_server/frontend` | `npm run dev` |
+| Service          | Directory                  | Command                                                                                                                                                                  |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dossier MCP      | `cd_cpi_server/mcp`      | `../backend/.venv/Scripts/python.exe server.py`                                                                                                                        |
+| Dossier backend  | `cd_cpi_server/backend`  | `./.venv/Scripts/python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8003`                                                                             |
+| Dossier frontend | `cd_cpi_server/frontend` | `npm.cmd run dev`                                                                                                                                                      |
+| CPI backend      | `cpi_server/backend`     | `./.venv/Scripts/python.exe -m uvicorn main:app --reload --host 127.0.0.1 --port 8002`                                                                                 |
+| CPI frontend     | `cpi_server/frontend`    | `npm.cmd run dev`                                                                                                                                                      |
+| DM backend       | `dm_server/backend`      | `../../cpi_server/backend/.venv/Scripts/python.exe -m uvicorn main:app --reload --reload-dir . --reload-dir ../../cpi_server/backend/app --host 127.0.0.1 --port 8005` |
+| DM frontend      | `dm_server/frontend`     | `npm.cmd run dev`                                                                                                                                                      |
 
 If you created a dedicated DM environment, use `./.venv/Scripts/python.exe` in the DM backend command. Local API docs are at http://127.0.0.1:8003/docs for Dossier and http://127.0.0.1:8002/docs for CPI. Dossier MCP listens at http://127.0.0.1:8004/sse.
 
@@ -177,16 +340,10 @@ requires a deployment monitoring integration.
 
 ### Provision the Dossier databases
 
-To provision the isolated Dossier databases with the configured local PostgreSQL
-credentials, run from `backend`:
-
-```powershell
-.\.venv\Scripts\python.exe setup_cpi_databases.py
-```
-
-This creates missing databases, initializes their tables and initial accounts,
-and saves the CPI backend URL in its encrypted secret store. It does not copy
-records from the original Credit_Dossier databases.
+Follow [step 4 of first-time setup](#4-create-the-postgresql-databases) to create
+the two Dossier databases alongside the CPI database. The Dossier backend and
+MCP initialize their own tables at startup. For existing data, use the snapshot
+restore in step 5 before starting the services.
 
 ### Manufacture Data
 
@@ -322,17 +479,17 @@ For a standalone relationship rebuild after direct catalog edits, run
 
 #### Component and operation privileges
 
-| Component or operation | Required access |
-|---|---|
-| Frontend delivery | Read access to the built static files. Browser users access protected records through the authenticated API. |
-| Backend service | Read deployed code, configuration, and mounted secrets. Grant write access only to directories used for uploads, generated outputs, and enabled knowledge exports. |
-| Database bootstrap | Schema, object, and role administration required by the installation or migration. Run separately using the deployment identity. |
-| Database runtime | Connect to the application database and grant access to the application objects used by the service. Grant membership in `credit_user_runtime` for account-scoped work. Production startup rejects PostgreSQL superuser, database creation, role creation, and replication privileges. |
-| Account-scoped data | Executes under `credit_user_runtime` with PostgreSQL row-level security. An analyst's delegated access to canonical credit data is read-only. |
-| Shared policy and authorized cross-account workflows | The backend checks the user role and operation before using its service database connection. Grant that connection only the shared and cross-account object access these workflows require. |
-| Account administration | Administrator permission is required for account approval and unlock, password policy changes, and audit log access. |
-| Exception workflow | Relationship managers can create exceptions and manage their own. Credit analysts can approve and manage authorized exceptions. |
-| External integrations | The backend service identity reads the shared API credential and the configured AI provider credential. Apply access controls for each credential in the deployment secret store. |
+| Component or operation                               | Required access                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Frontend delivery                                    | Read access to the built static files. Browser users access protected records through the authenticated API.                                                                                                                                                                             |
+| Backend service                                      | Read deployed code, configuration, and mounted secrets. Grant write access only to directories used for uploads, generated outputs, and enabled knowledge exports.                                                                                                                       |
+| Database bootstrap                                   | Schema, object, and role administration required by the installation or migration. Run separately using the deployment identity.                                                                                                                                                         |
+| Database runtime                                     | Connect to the application database and grant access to the application objects used by the service. Grant membership in `credit_user_runtime` for account-scoped work. Production startup rejects PostgreSQL superuser, database creation, role creation, and replication privileges. |
+| Account-scoped data                                  | Executes under `credit_user_runtime` with PostgreSQL row-level security. An analyst's delegated access to canonical credit data is read-only.                                                                                                                                          |
+| Shared policy and authorized cross-account workflows | The backend checks the user role and operation before using its service database connection. Grant that connection only the shared and cross-account object access these workflows require.                                                                                              |
+| Account administration                               | Administrator permission is required for account approval and unlock, password policy changes, and audit log access.                                                                                                                                                                     |
+| Exception workflow                                   | Relationship managers can create exceptions and manage their own. Credit analysts can approve and manage authorized exceptions.                                                                                                                                                          |
+| External integrations                                | The backend service identity reads the shared API credential and the configured AI provider credential. Apply access controls for each credential in the deployment secret store.                                                                                                        |
 
 Validate the actual OS permissions, service identity, database grants, and
 secret access in the target environment. The table describes application
@@ -367,7 +524,7 @@ retain, reduce, or revoke access, link any remediation ticket, and track it
 through closure. Keep completed reviews in the approved access-review system.
 
 | Review date | Reviewer | Account or custodian | System and privileges | Decision and evidence | Next review due |
-|---|---|---|---|---|---|
+| ----------- | -------- | -------------------- | --------------------- | --------------------- | --------------- |
 
 ## Data Manufacturing
 
