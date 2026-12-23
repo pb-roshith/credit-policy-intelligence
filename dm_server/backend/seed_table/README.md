@@ -2,8 +2,9 @@
 
 `cpi.dump`, `dossier.dump`, and `mcp.dump` contain the schemas, tables, and
 data for the three application databases. They contain private application data,
-including user account records. Keep the directory on private deployment storage.
-Git ignores the dumps and the legacy recovery copies under `history/`.
+including user account records. The three current dumps are tracked in Git for
+teammate installations. Restrict repository access to authorized users.
+Git ignores legacy recovery copies under `history/`.
 
 Fill in `dm_server/backend/.env` using `dm_server/backend/.env.example` and start the services
 normally. Each service automatically restores its configured snapshot before
@@ -14,7 +15,9 @@ Provide `CPI_SEED_DATABASE_URL`, `DOSSIER_SEED_DATABASE_URL`, and
 PostgreSQL 18 databases. Use roles with permission to restore the schemas,
 provision the server-level `credit_user_runtime` role for CPI, and have
 PostgreSQL client tools on `PATH`. Deploy both this directory and
-[`seed_others`](../seed_others/README.md). The `.env` file is ignored by Git.
+[`seed_others`](../seed_others/README.md), obtaining the Git-ignored inventory
+source files and Gemini snapshot through private deployment storage. The `.env`
+file is ignored by Git.
 
 Process environment variables can override the seed URLs. The services use these
 same URLs by default. If separate runtime credentials are injected through the

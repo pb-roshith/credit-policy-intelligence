@@ -150,7 +150,7 @@ If a database or role already exists, keep it and skip its creation statement. T
 
 ### 5. Optional — restore the existing application data
 
-Skip this step if the teammate needs a clean database. To reproduce the existing demo data, obtain the private deployment bundle, including `dm_server/backend/seed_table/cpi.dump`, `dossier.dump`, `mcp.dump` and the complete `dm_server/backend/seed_others/` directory (including the Gemini SQLite snapshot when using Gemini). The database dumps and some of these files are Git-ignored, so a Git clone alone will not contain them.
+Skip this step if the teammate needs a clean database. To reproduce the existing demo data, the Git clone includes `dm_server/backend/seed_table/cpi.dump`, `dossier.dump` and `mcp.dump`. Obtain the Git-ignored `dm_server/backend/seed_others/inventory_sources/` directory and `dm_server/backend/seed_others/gemini.sqlite3` (when using Gemini) from private deployment storage before restoring the snapshots.
 
 Use three empty databases created in step 4, before the first application startup. Update `dm_server/backend/.env` with their connection URLs:
 

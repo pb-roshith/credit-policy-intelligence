@@ -46,9 +46,12 @@ cpi_server/backend/inventory_sources/
 # Regenerable account-scoped demonstration coverage exports
 cpi_server/docs/credit-data-coverage/
 
-# Database dumps, recovery snapshots, and local provider state contain private data.
+# Track the current deployment snapshots. Keep recovery copies and local provider state private.
 /dm_server/backend/seed_table/*
 !/dm_server/backend/seed_table/README.md
+!/dm_server/backend/seed_table/cpi.dump
+!/dm_server/backend/seed_table/dossier.dump
+!/dm_server/backend/seed_table/mcp.dump
 /dm_server/backend/seed_others/gemini.sqlite3*
 /dm_server/backend/seed_others/inventory_sources/
 
